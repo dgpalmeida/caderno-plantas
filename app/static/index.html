@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f5f0">
+<title>Caderno de Plantas</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <a href="#/" class="brand">
+    <img src="/static/icon.svg" alt="" width="28" height="28">
+    <span>Caderno de Plantas</span>
+  </a>
+  <nav class="tabs">
+    <a href="#/" data-tab="plants">Plantas</a>
+    <a href="#/problemas" data-tab="issues">Problemas</a>
+    <a href="#/desejos" data-tab="wish">Desejos</a>
+    <a href="#/ajustes" data-tab="settings" aria-label="Ajustes" title="Ajustes">Ajustes</a>
+  </nav>
+</header>
+<main id="view"></main>
+
+<dialog id="modal">
+  <form method="dialog" class="modal-inner" id="modal-form">
+    <div class="modal-head">
+      <h2 id="modal-title"></h2>
+      <button type="button" class="icon-btn" data-close aria-label="Fechar">&times;</button>
+    </div>
+    <div class="modal-body" id="modal-body"></div>
+    <div class="modal-foot" id="modal-foot"></div>
+  </form>
+</dialog>
+<div id="toast" role="status"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

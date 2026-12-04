@@ -1,0 +1,32 @@
+name: caderno-plantas
+services:
+  app:
+    image: ghcr.io/dgpalmeida/caderno-plantas:latest
+    container_name: caderno-plantas
+    restart: unless-stopped
+    network_mode: bridge
+    ports:
+      - target: 8080
+        published: "8095"
+        protocol: tcp
+    environment:
+      TZ: America/Sao_Paulo
+    volumes:
+      - type: bind
+        source: /DATA/AppData/caderno-plantas
+        target: /data
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  title:
+    custom: Caderno de Plantas
+  description:
+    custom: Caderno de acompanhamento das suas plantas, com lembretes de adubação no Telegram/Discord.
+  icon: https://raw.githubusercontent.com/dgpalmeida/caderno-plantas/main/app/static/icon.png
+  category: Utilities
+  main: app
+  scheme: http
+  hostname: ""
+  port_map: "8095"
+  index: /
