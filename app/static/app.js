@@ -720,7 +720,7 @@ async function viewSettings() {
 
   $("#garden-motion").onchange = event => {
     localStorage.setItem("garden-visitors", event.target.checked ? "on" : "off");
-    document.querySelector(".visitor")?.remove();
+    clearVisitors();
   };
   $("#restore").onchange = async event => {
     const file = event.target.files[0];
@@ -772,37 +772,102 @@ function visitorsEnabled() {
   return localStorage.getItem("garden-visitors") !== "off";
 }
 
-// Tiny hand-drawn sprites. Each character represents one pixel.
-const gardenSprites = [
-  ["...kk...", "..kkkk..", ".krrrrk.", "krkrrkrk", "krrkkrrk", ".krkkrk.", "..kkkk..", ".k....k."],
-  [".ww..ww.", ".wbwwbw.", "..wwww..", ".kyykyk.", "kyyykykk", ".kyykyk.", "..kkkk..", "..k..k.."]
+// Pixel maps face right. A shuffled deck shows every species before repeating.
+const gardenFauna = [
+  {name:"grilo", gait:"hop", art:[
+    "............k..k",".........k.k..k.","..........kggk..","....ggggggggwk..",
+    "..kgllllgggggk..",".kgggggggkk.....","....kggk..k.....","...kg..gk..k....","..kk....kk..kk.."]},
+  {name:"joaninha", gait:"walk", art:[
+    ".....kkkk.......","...krrrrrkk.....","..krrwrrkrrk..k.",".krrkrrkrrrkkk..",
+    ".krrrkkrrkrkkwk.",".kkrrrrkrrkkkkk.","...kkkkkkkk.....","...k..k..k......"]},
+  {name:"lagarta", gait:"inch", art:[
+    "............k.k.","...........kgkgk","...ll..ll..glgwk",".kglgkglgkglgggk",
+    "kgggggggggggggk.",".kggggggggggkk..","..kyk.kyk.kyk..."]},
+  {name:"borboleta", gait:"flutter", art:[
+    ".kk.........kk..",".kppk.....kppk..",".kpspk...kpspk..","..kpppk.kpppk...",
+    "...kssk kkssk...",".....kkk kk.....","...kpppkpppk....","...kspkkkpsk....","....kk...kk....."]},
+  {name:"formiga", gait:"march", art:[
+    "............k..k",".............kk.","..kkk.......krrk",".krrrk..kk..krwk",
+    ".krrrkkkkrkkkrkk","..kkk..krk...k..",".....k.k..k.....","....k..k...kk..."]},
+  {name:"abelha", gait:"hover", art:[
+    ".....ww..ww.....","....wbbwwbbw....",".....wbwwbw.....","....kkykykk..k..",
+    "..kkyykykyykkw..",".kkyyykykyykykk.","...kkykykyykk...",".....kkkkyk.....","......k..k......"]},
+  {name:"libélula", gait:"glide", art:[
+    "...bb.......bb..","....wb.....bw...",".....wb...bw....","......wb.bw.....",
+    ".bbbbbbggggggwk.","......wb.bw.....",".....bw...wb....","....bb.....bb..."]},
+  {name:"vagalume", gait:"drift", art:[
+    "...........k.k..","......kkkk..kk..","....kyygggkkwk..","..wyylgggggkkk..",
+    "..wyylggggkk....","....kyykkk......","......k..k......"]}
 ];
-const gardenInk = {k:"#242d26",r:"#ff705a",y:"#ffd067",w:"#f7fff2",b:"#a5dadd"};
+const gardenInk = {k:"#292635",r:"#f15e50",g:"#48894e",l:"#afdc76",p:"#ba70db",
+  s:"#ffd1b6",y:"#ffce52",w:"#fff4d6",b:"#83d7dc"};
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const visitors = new Set();
+let deck = [];
+function clearVisitors() {
+  for (const bug of visitors) bug.remove();
+  visitors.clear();
+}
+function travelHeight(gait, t) {
+  const wave = Math.sin(t * Math.PI * 4);
+  switch (gait) {
+    case "hop": return -44 * Math.abs(Math.sin(t * Math.PI * 3));
+    case "flutter": return 23 * wave + 8 * Math.sin(t * Math.PI * 10);
+    case "hover": return 12 * Math.sin(t * Math.PI * 8);
+    case "glide": return 25 * Math.sin(t * Math.PI * 2);
+    case "drift": return 19 * Math.sin(t * Math.PI * 3);
+    case "inch": return -4 * Math.abs(wave);
+    case "march": return 7 * wave;
+    default: return 4 * wave;
+  }
+}
 function visitGarden() {
-  if (document.hidden || !document.querySelector(".garden-cover") || document.querySelector("dialog[open], .lightbox") ||
-      !visitorsEnabled() || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const sprite = gardenSprites[Math.floor(Math.random() * gardenSprites.length)];
+  if (document.hidden || reducedMotion.matches || !visitorsEnabled() || visitors.size >= 2 ||
+      document.querySelector("dialog[open], .lightbox")) return;
+  if (!deck.length) deck = gardenFauna.slice();
+  const [species] = deck.splice(Math.floor(Math.random()*deck.length), 1);
   const bug = document.createElement("canvas");
   bug.className = "visitor";
-  bug.width = bug.height = 8;
+  bug.width = bug.height = 18;
+  bug.style.width = bug.style.height = "35px";
   bug.setAttribute("aria-hidden","true");
   const ctx = bug.getContext("2d");
-  sprite.forEach((row,y) => [...row].forEach((pixel,x) => {
-    if (gardenInk[pixel]) { ctx.fillStyle = gardenInk[pixel]; ctx.fillRect(x,y,1,1); }
-  }));
-  const side = Math.random() < .5 ? "left" : "right";
-  bug.style.width = bug.style.height = "40px";
-  bug.style[side] = "clamp(18px, 8vw, 120px)";
-  const step = side === "left" ? 1 : -1;
-  bug.style.top = (25 + Math.random()*36) + "vh";
+  const direction = Math.random() < .5 ? 1 : -1;
+  const distance = Math.min(innerWidth * .45, 100 + Math.random()*175);
+  const left = Math.random()*Math.max(0,innerWidth-distance-35);
+  bug.style.left = (left + (direction < 0 ? distance : 0)) + "px";
+  bug.style.top = (Math.min(95,innerHeight*.22) + Math.random()*Math.max(0,innerHeight-235)) + "px";
   document.body.append(bug);
-  const motion = bug.animate([
-    {transform:"translateY(35px) rotate(-7deg)",opacity:0},
-    {transform:`translate(${step*16}px,24px) rotate(7deg)`,opacity:1,offset:.12},
-    {transform:`translate(${step*96}px,-18px) rotate(-6deg)`,opacity:1,offset:.8},
-    {transform:`translate(${step*122}px,-30px) rotate(4deg)`,opacity:0}
-  ],{duration:7200,easing:"linear"});
-  motion.onfinish = () => bug.remove();
+  visitors.add(bug);
+  const duration = species.gait === "inch" ? 10500 : 6500 + Math.random()*2800;
+  const frames = Array.from({length:49}, (_,i) => {
+    const t = i/48;
+    const x = distance * (species.gait === "inch" ? t - Math.sin(8*Math.PI*t)/(8*Math.PI) : t);
+    return {transform:`translate(${direction*x}px,${travelHeight(species.gait,t)}px) scaleX(${direction})`,
+      opacity:Math.min(1,t*12,(1-t)*12)};
+  });
+  bug.animate(frames,{duration,fill:"forwards"}).onfinish = () => {bug.remove(); visitors.delete(bug);};
+  function paint(beat) {
+    if (!bug.isConnected) return;
+    ctx.clearRect(0,0,18,18);
+    species.art.forEach((line,y) => [...line].forEach((pixel,x) => {
+      if (!gardenInk[pixel]) return;
+      let shift = 0;
+      if (species.gait === "flutter") shift = beat && (x < 6 || x > 9) ? 1 : 0;
+      else if (species.gait === "inch") shift = beat && x > 4 && x < 11 ? -1 : 0;
+      else if (pixel === "b" || pixel === "w") shift = beat && y < 4 ? -1 : 0;
+      else if (y >= species.art.length-2) shift = beat && x%3 === 0 ? -1 : 0;
+      ctx.fillStyle = gardenInk[pixel];
+      ctx.fillRect(x+1, y+4+shift, 1, 1);
+    }));
+    setTimeout(() => paint(!beat), 180);
+  }
+  paint(false);
 }
-setTimeout(visitGarden, 1200);
-setInterval(visitGarden, 24000);
+function scheduleVisitor() {
+  visitGarden();
+  setTimeout(scheduleVisitor, 4300 + Math.random()*6100);
+}
+document.addEventListener("visibilitychange", clearVisitors);
+reducedMotion.addEventListener("change", clearVisitors);
+setTimeout(scheduleVisitor, 900);
