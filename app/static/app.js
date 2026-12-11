@@ -791,16 +791,18 @@ function visitGarden() {
     if (gardenInk[pixel]) { ctx.fillStyle = gardenInk[pixel]; ctx.fillRect(x,y,1,1); }
   }));
   const side = Math.random() < .5 ? "left" : "right";
-  bug.style[side] = "3px";
+  bug.style.width = bug.style.height = "40px";
+  bug.style[side] = "clamp(18px, 8vw, 120px)";
+  const step = side === "left" ? 1 : -1;
   bug.style.top = (25 + Math.random()*36) + "vh";
   document.body.append(bug);
   const motion = bug.animate([
     {transform:"translateY(35px) rotate(-7deg)",opacity:0},
-    {transform:"translateY(30px) rotate(7deg)",opacity:1,offset:.12},
-    {transform:"translateY(-18px) rotate(-6deg)",opacity:1,offset:.8},
-    {transform:"translateY(-30px) rotate(4deg)",opacity:0}
-  ],{duration:4500,easing:"linear"});
+    {transform:`translate(${step*16}px,24px) rotate(7deg)`,opacity:1,offset:.12},
+    {transform:`translate(${step*96}px,-18px) rotate(-6deg)`,opacity:1,offset:.8},
+    {transform:`translate(${step*122}px,-30px) rotate(4deg)`,opacity:0}
+  ],{duration:7200,easing:"linear"});
   motion.onfinish = () => bug.remove();
 }
-setTimeout(visitGarden, 6500);
-setInterval(visitGarden, 47000);
+setTimeout(visitGarden, 1200);
+setInterval(visitGarden, 24000);
