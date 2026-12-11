@@ -393,7 +393,7 @@ async function viewPlants() {
 
   const filters = [["ativas", `Ativas (${alive.length})`], ["todas", "Todas"], ["problemas", "Com problemas"], ["memorial", "Memorial"]];
   $("#view").innerHTML = `
-    <div class="page-head">
+    <div class="page-head garden-cover">
       <div><h1>Minhas plantas</h1><div class="sub">${alive.length} planta${alive.length === 1 ? "" : "s"} no caderno</div></div>
       <button class="btn primary" id="add">+ Nova planta</button>
     </div>
@@ -686,7 +686,7 @@ async function viewSettings() {
   const chk = (k, l) => `<label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="s_${k}" ${s[k] === "1" ? "checked" : ""} style="width:auto;min-height:0"> ${l}</label>`;
   $("#view").innerHTML = `
     <div class="page-head"><div><h1>Ajustes</h1><div class="sub">Lembretes por Telegram ou Discord · horário do servidor: ${esc(s.server_time)}</div></div></div>
-    <div class="panel"><h3>Backup da coleção</h3>
+    <div class="panel"><h3>Aparência</h3><label><input style="width:auto;min-height:0" type="checkbox" id="garden-motion" ${visitorsEnabled() ? "checked" : ""}> Mostrar insetos em pixel art neste navegador</label></div>\n    <div class="panel"><h3>Backup da coleção</h3>
       <a class="btn" href="/api/backup">Baixar ZIP com fotos</a>
       <label>Restaurar coleção (ZIP, até 512 MB) <input type="file" id="restore" accept=".zip"></label>
       <p>Inclui plantas, histórico, planos, problemas, desejos e fotos. Os ajustes de notificação são locais.</p></div>
@@ -718,6 +718,10 @@ async function viewSettings() {
     </div>
     <p style="font-size:13px;color:var(--muted)">${s.last_sent ? `Último envio automático: ${fmtDate(s.last_sent)}` : "Nenhum envio automático ainda."}</p>`;
 
+  $("#garden-motion").onchange = event => {
+    localStorage.setItem("garden-visitors", event.target.checked ? "on" : "off");
+    document.querySelector(".visitor")?.remove();
+  };
   $("#restore").onchange = async event => {
     const file = event.target.files[0];
     event.target.value = "";
@@ -763,3 +767,40 @@ function render() {
 }
 window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
 render();
+
+function visitorsEnabled() {
+  return localStorage.getItem("garden-visitors") !== "off";
+}
+
+// Tiny hand-drawn sprites. Each character represents one pixel.
+const gardenSprites = [
+  ["...kk...", "..kkkk..", ".krrrrk.", "krkrrkrk", "krrkkrrk", ".krkkrk.", "..kkkk..", ".k....k."],
+  [".ww..ww.", ".wbwwbw.", "..wwww..", ".kyykyk.", "kyyykykk", ".kyykyk.", "..kkkk..", "..k..k.."]
+];
+const gardenInk = {k:"#242d26",r:"#ff705a",y:"#ffd067",w:"#f7fff2",b:"#a5dadd"};
+function visitGarden() {
+  if (document.hidden || !document.querySelector(".garden-cover") || document.querySelector("dialog[open], .lightbox") ||
+      !visitorsEnabled() || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const sprite = gardenSprites[Math.floor(Math.random() * gardenSprites.length)];
+  const bug = document.createElement("canvas");
+  bug.className = "visitor";
+  bug.width = bug.height = 8;
+  bug.setAttribute("aria-hidden","true");
+  const ctx = bug.getContext("2d");
+  sprite.forEach((row,y) => [...row].forEach((pixel,x) => {
+    if (gardenInk[pixel]) { ctx.fillStyle = gardenInk[pixel]; ctx.fillRect(x,y,1,1); }
+  }));
+  const side = Math.random() < .5 ? "left" : "right";
+  bug.style[side] = "3px";
+  bug.style.top = (25 + Math.random()*36) + "vh";
+  document.body.append(bug);
+  const motion = bug.animate([
+    {transform:"translateY(35px) rotate(-7deg)",opacity:0},
+    {transform:"translateY(30px) rotate(7deg)",opacity:1,offset:.12},
+    {transform:"translateY(-18px) rotate(-6deg)",opacity:1,offset:.8},
+    {transform:"translateY(-30px) rotate(4deg)",opacity:0}
+  ],{duration:4500,easing:"linear"});
+  motion.onfinish = () => bug.remove();
+}
+setTimeout(visitGarden, 6500);
+setInterval(visitGarden, 47000);
