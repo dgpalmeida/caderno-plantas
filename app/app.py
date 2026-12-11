@@ -1,3 +1,7 @@
+import re
+import tempfile
+import zipfile
+import shutil
 import os
 import sqlite3
 import uuid
@@ -5,7 +9,7 @@ import json
 from datetime import date, datetime, timedelta
 from io import BytesIO
 
-from flask import Flask, request, jsonify, send_from_directory, g, abort, Response
+from flask import Flask, request, jsonify, send_from_directory, g, abort, Response, send_file
 from PIL import Image, ImageOps
 
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
@@ -108,6 +112,8 @@ def close_db(_):
 def init_db():
     con = sqlite3.connect(DB_PATH)
     con.executescript(SCHEMA)
+    if "water_review" not in {r[1] for r in con.execute("PRAGMA table_info(plants)")}:
+        con.execute("ALTER TABLE plants ADD COLUMN water_review TEXT")
     con.commit()
     con.close()
 
@@ -213,6 +219,7 @@ def plans_for(plant):
 
 def enrich(p):
     p = dict(p)
+    p["water_deferred"] = (p.get("water_review") or "") > date.today().isoformat()
     fallback = p.get("acquired_at")
     p["last_watering"] = last_event(p["id"], "rega")
     p["last_fertilizing"] = last_event(p["id"], "adubação")
@@ -253,6 +260,15 @@ def health():
 
 
 # ---------- Plants ----------
+@app.post("/api/plants/<int:pid>/water-review")
+def defer_water(pid):
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    if not db().execute("UPDATE plants SET water_review=? WHERE id=?", (tomorrow, pid)).rowcount:
+        abort(404)
+    db().commit()
+    return jsonify(ok=True)
+
+
 @app.get("/api/plants")
 def list_plants():
     rows = db().execute("SELECT * FROM plants ORDER BY CASE WHEN status IN ('morta','doada') THEN 1 ELSE 0 END, name COLLATE NOCASE").fetchall()
@@ -568,6 +584,7 @@ def read_settings():
     for k in SECRET_KEYS:
         out[k + "_set"] = bool(s.get(k))
     out["last_sent"] = s.get("last_sent", "")
+    out["delivery"] = {k: s.get(k + "_result", "Sem registro") for k in ("telegram", "discord")}
     out["server_time"] = datetime.now().strftime("%d/%m/%Y %H:%M")
     return jsonify(out)
 
@@ -607,6 +624,101 @@ def notify_run():
 
 
 # ---------- Export ----------
+TABLES = ("plants", "fert_plans", "events", "issues", "wishlist")
+
+
+@app.get("/api/backup")
+def backup():
+    archive = tempfile.TemporaryFile()
+    try:
+        db().execute("BEGIN IMMEDIATE")
+        data = {t: [dict(r) for r in db().execute(f"SELECT * FROM {t}")] for t in TABLES}
+        photos = {r["photo"] for rows in data.values() for r in rows if r.get("photo")}
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr("collection.json", json.dumps({"version": 1, "tables": data}))
+            for name in photos:
+                z.write(os.path.join(UPLOAD_DIR, os.path.basename(name)), "photos/" + name)
+        db().commit()
+        archive.seek(0)
+        return send_file(archive, mimetype="application/zip", as_attachment=True,
+                         download_name=f"caderno-{date.today()}.zip")
+    except Exception:
+        archive.close()
+        raise
+
+
+@app.before_request
+def restore_size_limit():
+    if request.endpoint == "restore":
+        request.max_content_length = 512 * 1024 * 1024
+
+
+@app.post("/api/restore")
+def restore():
+    upload = request.files.get("backup")
+    if not upload:
+        abort(400, "Selecione um ZIP.")
+    created = []
+    previous_photos = set()
+    try:
+        with zipfile.ZipFile(upload.stream) as z:
+            if sum(i.file_size for i in z.infolist()) > 512 * 1024 * 1024:
+                raise ValueError()
+            manifest = json.loads(z.read("collection.json"))
+            data = manifest["tables"]
+            if manifest["version"] != 1 or set(data) != set(TABLES):
+                raise ValueError()
+            photos = {}
+            for table in TABLES:
+                allowed = {r[1] for r in db().execute(f"PRAGMA table_info({table})")}
+                for item in data[table]:
+                    if not isinstance(item, dict) or "id" not in item or set(item) - allowed:
+                        raise ValueError()
+                    name = item.get("photo")
+                    if name:
+                        if not re.fullmatch(r"[0-9a-f]{32}\.jpg", name):
+                            raise ValueError()
+                        z.getinfo("photos/" + name)
+                        photos.setdefault(name, uuid.uuid4().hex + ".jpg")
+            counts = {t: len(data[t]) for t in TABLES}
+            if request.form.get("apply") != "1":
+                return jsonify(counts=counts, photos=len(photos))
+            with db():
+                db().execute("BEGIN IMMEDIATE")
+                for table in ("plants", "events", "issues", "wishlist"):
+                    previous_photos.update(r[0] for r in db().execute(f"SELECT photo FROM {table} WHERE photo IS NOT NULL"))
+                for table in reversed(TABLES):
+                    db().execute(f"DELETE FROM {table}")
+                for old, new in photos.items():
+                    path = os.path.join(UPLOAD_DIR, new)
+                    with z.open("photos/" + old) as src, open(path, "xb") as dst:
+                        created.append(path)
+                        shutil.copyfileobj(src, dst)
+                    with Image.open(path) as img:
+                        if img.format != "JPEG":
+                            raise ValueError()
+                        img.verify()
+                for table in TABLES:
+                    for item in data[table]:
+                        if item.get("photo"):
+                            item["photo"] = photos[item["photo"]]
+                        cols = ",".join(item)
+                        marks = ",".join("?" for _ in item)
+                        db().execute(f"INSERT INTO {table} ({cols}) VALUES ({marks})", list(item.values()))
+            created.clear()
+            for name in previous_photos:
+                try:
+                    delete_photo(name)
+                except OSError:
+                    app.logger.warning("Foto antiga não pôde ser removida")
+            return jsonify(ok=True)
+    except (ValueError, TypeError, KeyError, AttributeError, zipfile.BadZipFile, sqlite3.IntegrityError, OSError, RuntimeError):
+        abort(400, "Arquivo inválido ou incompleto.")
+    finally:
+        for path in created:
+            os.remove(path)
+
+
 @app.get("/api/export")
 def export():
     out = {t: [row(r) for r in db().execute(f"SELECT * FROM {t}")] for t in ("plants", "events", "issues", "fert_plans", "wishlist")}
@@ -636,7 +748,7 @@ def build_digest():
                     fert.append((p["name"], pl, d))
             if not p["plans"] and p["fert_due"] and p["fert_due"]["days_left"] <= adv:
                 fert.append((p["name"], {"fertilizer": p.get("fertilizer_type") or "adubo", "dose": None}, p["fert_due"]))
-        if s.get("notify_water") == "1" and p["water_due"] and p["water_due"]["days_left"] <= adv:
+        if s.get("notify_water") == "1" and not p["water_deferred"] and p["water_due"] and p["water_due"]["days_left"] <= adv:
             water.append((p["name"], p["water_due"]))
         if s.get("notify_prune") == "1" and p["prune_due"] and p["prune_due"]["days_left"] <= adv:
             prune.append((p["name"], p["prune_due"]))
@@ -675,10 +787,21 @@ def scheduler_tick():
         if s.get("last_sent") == today_s or (now.hour, now.minute) < (hh, mm):
             return
         msg = build_digest()
-        if msg:
-            res = notify.send_all(s, msg)
-            app.logger.info("Lembretes enviados: %s", res)
-        db().execute("INSERT INTO settings(key,value) VALUES('last_sent',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (today_s,))
+        pending = dict(s)
+        for channel, credential in (("telegram", "telegram_token"), ("discord", "discord_webhook")):
+            if s.get(channel + "_sent") == today_s:
+                pending.pop(credential, None)
+        results = notify.send_all(pending, msg) if msg else {}
+        def save(key, value):
+            db().execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)", (key, value))
+        for channel, result in results.items():
+            ok = result["ok"]
+            status = "Enviado" if ok else "Falha, nova tentativa pendente"
+            save(channel + "_result", f"{now:%d/%m/%Y %H:%M} · {status}")
+            if ok:
+                save(channel + "_sent", today_s)
+        if all(result["ok"] for result in results.values()):
+            save("last_sent", today_s)
         db().commit()
 
 
