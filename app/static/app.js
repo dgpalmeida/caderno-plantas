@@ -374,7 +374,7 @@ async function viewPlants() {
   const alive = plants.filter((p) => !["morta", "doada"].includes(p.status));
   const tasks = [];
   for (const p of alive) {
-    if (p.water_due && p.water_due.days_left <= 0) tasks.push({ p, type: "rega", due: p.water_due, cls: "water", icon: "💧" });
+    if (!p.water_deferred && p.water_due && p.water_due.days_left <= 0) tasks.push({ p, type: "rega", due: p.water_due, cls: "water", icon: "💧" });
     if (p.plans && p.plans.length) {
       for (const pl of p.plans) if (pl.due && pl.due.days_left <= 0) tasks.push({ p, type: "adubação", label: `adubação · ${pl.fertilizer}`, plan: pl, due: pl.due, cls: "fert", icon: "🌱" });
     } else if (p.fert_due && p.fert_due.days_left <= 0) tasks.push({ p, type: "adubação", due: p.fert_due, cls: "fert", icon: "🌱" });
@@ -405,7 +405,7 @@ async function viewPlants() {
           <span class="badge ${t.cls}">${t.icon} ${esc(t.label || t.type)}</span>
           <span class="name">${esc(t.p.name)}</span>
           <span style="font-size:13px;color:var(--muted)">${t.due.days_left < 0 ? `atrasada ${-t.due.days_left}d` : "hoje"}</span>
-        </label>`).join("")}</div>` : `<div class="empty-ok">Tudo em dia. Nenhuma rega, adubação ou poda pendente.</div>`}
+        </label>${t.type === "rega" ? `<button class="btn small" data-defer="${t.p.id}">Verificar amanhã</button>` : ""}`).join("")}</div>` : `<div class="empty-ok">Tudo em dia. Nenhuma rega, adubação ou poda pendente.</div>`}
     </section>` : ""}
     <div class="toolbar">
       <input class="search" id="q" type="search" placeholder="Buscar planta…" value="${esc(state.q)}">
@@ -422,6 +422,10 @@ async function viewPlants() {
   const a2 = $("#add2"); if (a2) a2.onclick = () => plantForm();
   document.querySelectorAll("[data-f]").forEach((b) => b.onclick = () => { state.filter = b.dataset.f; viewPlants(); });
   const qi = $("#q"); qi.oninput = () => { state.q = qi.value; clearTimeout(qi._t); qi._t = setTimeout(async () => { await viewPlants(); const n = $("#q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
+  document.querySelectorAll("[data-defer]").forEach(button => button.onclick = async () => {
+    await api(`/api/plants/${button.dataset.defer}/water-review`, {method: "POST"});
+    await viewPlants();
+  });
   const ds = $("#do-selected");
   if (ds) ds.onclick = async () => {
     const chosen = [...document.querySelectorAll(".today-item input:checked")].map((c) => tasks[+c.dataset.i]);
@@ -453,12 +457,21 @@ async function viewPlant(id) {
   let p;
   try { p = await api(`/api/plants/${id}`); } catch { $("#view").innerHTML = `<div class="empty"><p>Planta não encontrada.</p><a class="btn" href="#/">Voltar</a></div>`; return; }
   const dead = ["morta", "doada"].includes(p.status);
+  const pictures = p.events.filter(e => e.photo).map(e => ({
+    photo: e.photo, label: fmtDate(e.date) + " · " + e.type, notes: e.notes
+  }));
+  if (p.photo) pictures.unshift({photo: p.photo, label: "Foto da ficha", notes: p.notes});
+  const options = pictures.map((pic, i) => `<option value="${i}">${esc(pic.label)}</option>`).join("");
   const evtFilter = state.evtFilter || "todos";
   const events = evtFilter === "todos" ? p.events : p.events.filter((e) => e.type === evtFilter);
   const evtTypes = [...new Set(p.events.map((e) => e.type))];
 
   $("#view").innerHTML = `
     <a href="#/" class="back">← Plantas</a>
+    ${pictures.length >= 2 ? `<details class="panel"><summary>Comparar fotos</summary>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      ${[0,1].map(i => `<div style="min-width:0"><select aria-label="Foto ${i+1}" data-picture="${i}" style="width:100%">${options}</select>
+      <img alt="Foto selecionada" data-zoom style="width:100%;height:220px;object-fit:contain"><p></p></div>`).join("")}</div></details>` : ""}
     <div class="detail">
       <aside class="hero">
         <div class="photo">${p.photo ? `<img src="${photoUrl(p.photo)}" alt="" data-zoom style="cursor:zoom-in">` : `<span class="placeholder">${LEAF_SVG}</span>`}</div>
@@ -548,6 +561,15 @@ async function viewPlant(id) {
       </section>
     </div>`;
 
+  document.querySelectorAll("[data-picture]").forEach(select => {
+    select.value = select.dataset.picture;
+    select.onchange = () => {
+      const pic = pictures[Number(select.value)];
+      select.parentElement.querySelector("img").src = photoUrl(pic.photo);
+      select.parentElement.querySelector("p").textContent = pic.notes || "";
+    };
+    select.onchange();
+  });
   document.querySelectorAll("[data-q]").forEach((b) => b.onclick = () => {
     if (b.dataset.q === "adubação" && p.plans.length) {
       const due = p.plans.filter((pl) => pl.due && pl.due.days_left <= 0);
@@ -664,6 +686,10 @@ async function viewSettings() {
   const chk = (k, l) => `<label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="s_${k}" ${s[k] === "1" ? "checked" : ""} style="width:auto;min-height:0"> ${l}</label>`;
   $("#view").innerHTML = `
     <div class="page-head"><div><h1>Ajustes</h1><div class="sub">Lembretes por Telegram ou Discord · horário do servidor: ${esc(s.server_time)}</div></div></div>
+    <div class="panel"><h3>Backup da coleção</h3>
+      <a class="btn" href="/api/backup">Baixar ZIP com fotos</a>
+      <label>Restaurar coleção (ZIP, até 512 MB) <input type="file" id="restore" accept=".zip"></label>
+      <p>Inclui plantas, histórico, planos, problemas, desejos e fotos. Os ajustes de notificação são locais.</p></div>
     <div class="panel"><h3>Quando avisar</h3><div class="form-grid">
       <div class="field"><label for="s_notify_hour">Horário do lembrete diário</label><input type="time" id="s_notify_hour" value="${esc(s.notify_hour)}"></div>
       <div class="field"><label for="s_notify_advance_days">Avisar com antecedência (dias)</label><input type="number" min="0" max="7" id="s_notify_advance_days" value="${esc(s.notify_advance_days)}"><span class="hint">0 = só no dia e enquanto estiver atrasado</span></div>
@@ -671,6 +697,7 @@ async function viewSettings() {
       <div class="field wide"><label for="s_app_url">Endereço do app (opcional, vai no fim da mensagem)</label><input id="s_app_url" type="url" placeholder="http://192.168.0.10:8095" value="${esc(s.app_url)}"></div>
     </div></div>
 
+    <p>Telegram: ${esc(s.delivery.telegram)} · Discord: ${esc(s.delivery.discord)}</p>
     <div class="panel"><h3>Telegram</h3><div class="form-grid">
       <div class="field"><label for="s_telegram_token">Token do bot</label><input id="s_telegram_token" type="password" autocomplete="off" placeholder="${s.telegram_token_set ? "•••••• (salvo, deixe vazio para manter)" : "123456:ABC..."}"></div>
       <div class="field"><label for="s_telegram_chat_id">Chat ID</label><input id="s_telegram_chat_id" value="${esc(s.telegram_chat_id)}" placeholder="Ex.: 123456789"></div>
@@ -691,6 +718,22 @@ async function viewSettings() {
     </div>
     <p style="font-size:13px;color:var(--muted)">${s.last_sent ? `Último envio automático: ${fmtDate(s.last_sent)}` : "Nenhum envio automático ainda."}</p>`;
 
+  $("#restore").onchange = async event => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    const body = new FormData();
+    body.append("backup", file);
+    try {
+      const preview = await api("/api/restore", {method: "POST", body});
+      const n = preview.counts;
+      if (!confirm(`Substituir a coleção atual por ${n.plants} plantas, ${n.events} eventos, ${n.fert_plans} planos, ${n.issues} problemas, ${n.wishlist} desejos e ${preview.photos} fotos?`)) return;
+      body.append("apply", "1");
+      await api("/api/restore", {method: "POST", body});
+      toast("Coleção restaurada");
+      location.hash = "#/";
+    } catch (error) { toast(error.message); }
+  };
   const val = (id) => { const e = $("#s_" + id); return e ? (e.type === "checkbox" ? (e.checked ? "1" : "0") : e.value) : undefined; };
   const save = async () => {
     const body = {};
