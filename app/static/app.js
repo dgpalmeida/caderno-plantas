@@ -355,20 +355,51 @@ function photoButton(p) {
 document.addEventListener("click", event => {
   const button = event.target.closest("[data-add-photo]");
   if (!button) return;
+  let selectedPhoto;
+  let previewUrl;
   openModal({
     title: button.getAttribute("aria-label"),
     submitLabel: "Salvar foto",
-    body: `<div class="form-grid">${photoField(null)}
+    body: `<div class="form-grid"><div class="field wide">
+      <div class="photo-sources">
+        <button class="btn primary" type="button" data-source="camera"><span aria-hidden="true">📷</span> Tirar foto</button>
+        <button class="btn" type="button" data-source="gallery"><span aria-hidden="true">🖼️</span> Escolher da galeria</button>
+      </div>
+      <input hidden id="camera" type="file" accept="image/*" capture="environment">
+      <input hidden id="gallery" type="file" accept="image/*">
+      <img hidden id="shot-preview" alt="Prévia da foto selecionada">
+      </div>
       ${input("date", "Data da foto", today(), {type:"date", attrs:"required"})}
       ${textarea("notes", "Observação (opcional)", "", {placeholder:"O que mudou na planta?"})}</div>`,
     onSubmit: async fd => {
+      if (!selectedPhoto) throw new Error("Tire ou escolha uma foto para continuar.");
+      fd.set("photo", selectedPhoto);
       fd.set("type", "foto de acompanhamento");
       await api(`/api/plants/${button.dataset.addPhoto}/events`, {method:"POST", body:fd});
       toast("Foto adicionada ao histórico"); render();
     }
   });
-  $("#f_photo").required = true;
-  $("#f_photo").focus();
+  const save = modal.querySelector("button[type=submit]");
+  save.disabled = true;
+  for (const action of modal.querySelectorAll("[data-source]")) {
+    const picker = document.getElementById(action.dataset.source);
+    action.onclick = () => picker.click();
+    picker.onchange = () => {
+      const file = picker.files[0];
+      if (!file) return;
+      selectedPhoto = file;
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      previewUrl = URL.createObjectURL(file);
+      const preview = $("#shot-preview");
+      preview.src = previewUrl;
+      preview.hidden = false;
+      save.disabled = false;
+    };
+  }
+  modal.addEventListener("close", () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+  }, {once:true});
+  modal.querySelector("[data-source]").focus();
 });
 
 function plantCard(p) {
