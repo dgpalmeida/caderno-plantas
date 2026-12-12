@@ -268,3 +268,13 @@ h1 { font-size:clamp(28px,3vw,46px); font-weight:normal; line-height:1.12; }
 .photo-sources span { font-size:20px; }
 #shot-preview { margin-top:8px; max-height:230px; width:100%; object-fit:contain; border-radius:12px; background:var(--surface-2); }
 #shot-preview[hidden] { display:none; }
+
+.hero { min-width:0; }
+.album-track { display:flex; width:100%; overflow-x:auto; scroll-snap-type:x mandatory; overscroll-behavior-x:contain; background:var(--surface-2); }
+.album-track img { flex:0 0 100%; min-width:0; width:100%; aspect-ratio:1; object-fit:contain; scroll-snap-align:start; cursor:zoom-in; }
+.album-caption { padding:12px 16px; border-bottom:1px solid var(--border); }
+.album-caption p { margin:4px 0 0; overflow-wrap:anywhere; white-space:pre-wrap; }
+.album-caption p:empty { display:none; }
+.album-controls { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; color:var(--muted); }
+.album-controls .btn { min-width:44px; min-height:44px; font-size:22px; }
+.album-controls button:disabled { opacity:.4; }

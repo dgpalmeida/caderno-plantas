@@ -403,6 +403,7 @@ document.addEventListener("click", event => {
 });
 
 function plantCard(p) {
+  const cover = p.cover_photo || p.photo;
   const dead = ["morta", "doada"].includes(p.status);
   const b = [];
   if (dead) b.push(`<span class="badge">${STATUS_LABEL[p.status]}</span>`);
@@ -414,7 +415,7 @@ function plantCard(p) {
     if (p.open_issues) b.push(`<span class="badge danger">${p.open_issues} problema${p.open_issues > 1 ? "s" : ""}</span>`);
   }
   return `<article class="card${dead ? " dead" : ""}">
-    <div class="thumb photo-action-area"><a class="card-photo-link" href="#/planta/${p.id}" aria-label="Abrir ${esc(p.name)}">${p.photo ? `<img src="${photoUrl(p.photo)}" alt="" loading="lazy">` : `<span class="placeholder">${LEAF_SVG}</span>`}</a>${photoButton(p)}</div>
+    <div class="thumb photo-action-area"><a class="card-photo-link" href="#/planta/${p.id}" aria-label="Abrir ${esc(p.name)}">${cover ? `<img src="${photoUrl(cover)}" alt="" loading="lazy">` : `<span class="placeholder">${LEAF_SVG}</span>`}</a>${photoButton(p)}</div>
     <a class="body" href="#/planta/${p.id}">
       <div class="title">${esc(p.name)}</div>
       ${p.scientific_name ? `<div class="sci">${esc(p.scientific_name)}</div>` : ""}
@@ -507,6 +508,35 @@ function dueBox(cls, label, last, due, interval) {
     <div class="s">Última: ${last ? `${fmtDate(last)} (${since(last)})` : "sem registro"}${s ? ` · ${s}` : ""}</div></div>`;
 }
 
+function bindAlbum(pictures) {
+  const track = $(".album-track");
+  const prev = $("#album-prev"), next = $("#album-next");
+  const index = () => Math.max(0, Math.min(pictures.length - 1, Math.round(track.scrollLeft / (track.clientWidth || 1))));
+  const update = () => {
+    const i = index(), picture = pictures[i];
+    $("#album-date").textContent = picture.label;
+    $("#album-note").textContent = picture.notes || "";
+    if (prev) {
+      prev.disabled = i === 0;
+      next.disabled = i === pictures.length - 1;
+      $("#album-count").textContent = (i + 1) + " de " + pictures.length;
+    }
+  };
+  const move = delta => track.scrollTo({left:(index() + delta) * track.clientWidth, behavior:"instant"});
+  if (prev) {
+    prev.onclick = () => move(-1);
+    next.onclick = () => move(1);
+    track.onkeydown = event => {
+      if (["ArrowLeft","ArrowRight"].includes(event.key)) {
+        event.preventDefault();
+        move(event.key === "ArrowLeft" ? -1 : 1);
+      }
+    };
+  }
+  track.onscroll = update;
+  update();
+}
+
 async function viewPlant(id) {
   let p;
   try { p = await api(`/api/plants/${id}`); } catch { $("#view").innerHTML = `<div class="empty"><p>Planta não encontrada.</p><a class="btn" href="#/">Voltar</a></div>`; return; }
@@ -514,7 +544,7 @@ async function viewPlant(id) {
   const pictures = p.events.filter(e => e.photo).map(e => ({
     photo: e.photo, label: fmtDate(e.date) + " · " + e.type, notes: e.notes
   }));
-  if (p.photo) pictures.unshift({photo: p.photo, label: "Foto da ficha", notes: p.notes});
+  if (p.photo) pictures.push({photo: p.photo, label: "Foto da ficha", notes: p.notes});
   const options = pictures.map((pic, i) => `<option value="${i}">${esc(pic.label)}</option>`).join("");
   const evtFilter = state.evtFilter || "todos";
   const events = evtFilter === "todos" ? p.events : p.events.filter((e) => e.type === evtFilter);
@@ -528,7 +558,16 @@ async function viewPlant(id) {
       <img alt="Foto selecionada" data-zoom style="width:100%;height:220px;object-fit:contain"><p></p></div>`).join("")}</div></details>` : ""}
     <div class="detail">
       <aside class="hero">
-        <div class="photo photo-action-area">${photoButton(p)}${p.photo ? `<img src="${photoUrl(p.photo)}" alt="" data-zoom style="cursor:zoom-in">` : `<span class="placeholder">${LEAF_SVG}</span>`}</div>
+        <div class="photo-action-area">
+          ${pictures.length ? `<div class="album-track" tabindex="0" aria-label="Fotos de ${esc(p.name)}">
+            ${pictures.map((pic,i) => `<img src="${photoUrl(pic.photo)}" alt="${esc(p.name)} · ${esc(pic.label)}" loading="${i ? "lazy" : "eager"}" data-zoom>`).join("")}
+          </div>` : `<div class="photo"><span class="placeholder">${LEAF_SVG}</span></div>`}
+          ${photoButton(p)}
+        </div>
+        ${pictures.length ? `<div class="album-caption">
+          ${pictures.length > 1 ? `<div class="album-controls"><button class="btn" id="album-prev" aria-label="Foto anterior">‹</button><span id="album-count"></span><button class="btn" id="album-next" aria-label="Próxima foto">›</button></div>` : ""}
+          <strong id="album-date"></strong><p id="album-note"></p>
+        </div>` : ""}
         <div class="info">
           <div><h1>${esc(p.name)}</h1>${p.scientific_name ? `<div style="font-style:italic;color:var(--muted)">${esc(p.scientific_name)}</div>` : ""}</div>
           <div class="badges" style="margin:0">
@@ -615,6 +654,7 @@ async function viewPlant(id) {
       </section>
     </div>`;
 
+  if (pictures.length) bindAlbum(pictures);
   document.querySelectorAll("[data-picture]").forEach(select => {
     select.value = select.dataset.picture;
     select.onchange = () => {

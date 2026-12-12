@@ -47,6 +47,8 @@ CREATE TABLE IF NOT EXISTS events (
   product TEXT, quantity TEXT, notes TEXT, photo TEXT, plan_id INTEGER,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX IF NOT EXISTS events_photo_date ON events(plant_id, date DESC, id DESC)
+WHERE photo IS NOT NULL AND photo != '';
 CREATE TABLE IF NOT EXISTS issues (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   plant_id INTEGER NOT NULL REFERENCES plants(id) ON DELETE CASCADE,
@@ -271,7 +273,14 @@ def defer_water(pid):
 
 @app.get("/api/plants")
 def list_plants():
-    rows = db().execute("SELECT * FROM plants ORDER BY CASE WHEN status IN ('morta','doada') THEN 1 ELSE 0 END, name COLLATE NOCASE").fetchall()
+    rows = db().execute("""
+        SELECT plants.*, COALESCE((
+            SELECT photo FROM events
+            WHERE plant_id = plants.id AND photo IS NOT NULL AND photo != ''
+            ORDER BY date DESC, id DESC LIMIT 1
+        ), plants.photo) AS cover_photo
+        FROM plants ORDER BY CASE WHEN status IN ('morta','doada') THEN 1 ELSE 0 END, name COLLATE NOCASE
+    """).fetchall()
     return jsonify([enrich(r) for r in rows])
 
 
