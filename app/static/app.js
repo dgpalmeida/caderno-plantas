@@ -80,7 +80,7 @@ function select(name, label, val, options, { wide = false, blank = true, labels 
     <select id="f_${name}" name="${name}">${blank ? '<option value="">—</option>' : ""}${opts}${extra}</select></div>`;
 }
 function photoField(current) {
-  return `<div class="field wide"><label>Foto</label><div class="photo-input">
+  return `<div class="field wide"><label for="f_photo">Foto</label><div class="photo-input">
     <div class="prev" id="photo-prev">${current ? `<img src="${photoUrl(current)}" alt="">` : `<span class="placeholder">${LEAF_SVG}</span>`}</div>
     <div style="flex:1;display:flex;flex-direction:column;gap:6px">
       <input type="file" name="photo" accept="image/*" id="f_photo">
@@ -348,6 +348,29 @@ function acquireFromWish(w) {
 // ---------- Views ----------
 const state = { filter: "ativas", q: "", wishFilter: "desejadas", issueFilter: "abertos" };
 
+function photoButton(p) {
+  const label = esc("Adicionar foto de " + p.name);
+  return `<button type="button" class="photo-add" data-add-photo="${p.id}" aria-label="${label}" title="${label}">+</button>`;
+}
+document.addEventListener("click", event => {
+  const button = event.target.closest("[data-add-photo]");
+  if (!button) return;
+  openModal({
+    title: button.getAttribute("aria-label"),
+    submitLabel: "Salvar foto",
+    body: `<div class="form-grid">${photoField(null)}
+      ${input("date", "Data da foto", today(), {type:"date", attrs:"required"})}
+      ${textarea("notes", "Observação (opcional)", "", {placeholder:"O que mudou na planta?"})}</div>`,
+    onSubmit: async fd => {
+      fd.set("type", "foto de acompanhamento");
+      await api(`/api/plants/${button.dataset.addPhoto}/events`, {method:"POST", body:fd});
+      toast("Foto adicionada ao histórico"); render();
+    }
+  });
+  $("#f_photo").required = true;
+  $("#f_photo").focus();
+});
+
 function plantCard(p) {
   const dead = ["morta", "doada"].includes(p.status);
   const b = [];
@@ -359,14 +382,14 @@ function plantCard(p) {
     if (p.prune_due && p.prune_due.days_left <= 3) b.push(`<span class="badge prune">✂️ ${dueLabel(p.prune_due)}</span>`);
     if (p.open_issues) b.push(`<span class="badge danger">${p.open_issues} problema${p.open_issues > 1 ? "s" : ""}</span>`);
   }
-  return `<a class="card${dead ? " dead" : ""}" href="#/planta/${p.id}">
-    <div class="thumb">${p.photo ? `<img src="${photoUrl(p.photo)}" alt="" loading="lazy">` : `<span class="placeholder">${LEAF_SVG}</span>`}</div>
-    <div class="body">
+  return `<article class="card${dead ? " dead" : ""}">
+    <div class="thumb photo-action-area"><a class="card-photo-link" href="#/planta/${p.id}" aria-label="Abrir ${esc(p.name)}">${p.photo ? `<img src="${photoUrl(p.photo)}" alt="" loading="lazy">` : `<span class="placeholder">${LEAF_SVG}</span>`}</a>${photoButton(p)}</div>
+    <a class="body" href="#/planta/${p.id}">
       <div class="title">${esc(p.name)}</div>
       ${p.scientific_name ? `<div class="sci">${esc(p.scientific_name)}</div>` : ""}
       ${p.location ? `<div style="font-size:13px;color:var(--muted)">📍 ${esc(p.location)}</div>` : ""}
       <div class="badges">${b.join("")}</div>
-    </div></a>`;
+    </a></article>`;
 }
 
 async function viewPlants() {
@@ -474,7 +497,7 @@ async function viewPlant(id) {
       <img alt="Foto selecionada" data-zoom style="width:100%;height:220px;object-fit:contain"><p></p></div>`).join("")}</div></details>` : ""}
     <div class="detail">
       <aside class="hero">
-        <div class="photo">${p.photo ? `<img src="${photoUrl(p.photo)}" alt="" data-zoom style="cursor:zoom-in">` : `<span class="placeholder">${LEAF_SVG}</span>`}</div>
+        <div class="photo photo-action-area">${photoButton(p)}${p.photo ? `<img src="${photoUrl(p.photo)}" alt="" data-zoom style="cursor:zoom-in">` : `<span class="placeholder">${LEAF_SVG}</span>`}</div>
         <div class="info">
           <div><h1>${esc(p.name)}</h1>${p.scientific_name ? `<div style="font-style:italic;color:var(--muted)">${esc(p.scientific_name)}</div>` : ""}</div>
           <div class="badges" style="margin:0">
